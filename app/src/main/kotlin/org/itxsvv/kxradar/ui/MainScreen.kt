@@ -18,17 +18,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -44,18 +37,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.hammerhead.karooext.KarooSystemService
 import kotlinx.coroutines.launch
 import org.itxsvv.kxradar.Beep
 import org.itxsvv.kxradar.KarooRadarExtension.Companion.TAG
 import org.itxsvv.kxradar.RadarSettings
-import org.itxsvv.kxradar.lightcontrol.LightMode
 import org.itxsvv.kxradar.saveSettings
 import org.itxsvv.kxradar.streamSettings
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen() {
     val pattern = remember { Regex("^\\d*\\d*\$") }
@@ -65,7 +55,7 @@ fun MainScreen() {
     val karooSystem = remember { KarooSystemService(ctx) }
     var savedDialogVisible by remember { mutableStateOf(false) }
     var tabIndex by remember { mutableStateOf(0) }
-    val tabs = listOf("Sounds", "Light", "Settings")
+    val tabs = listOf("Sounds", "Settings")
 
     var uiThreatBeep by remember { mutableStateOf(Beep(200, 100)) }
     var uiPassedBeep by remember { mutableStateOf(Beep(0, 0)) }
@@ -73,12 +63,6 @@ fun MainScreen() {
     var uiBeepEnabled by remember { mutableStateOf(true) }
     var uiWakeUpScreen by remember { mutableStateOf(true) }
     var uiRedThreadAlert by remember { mutableStateOf(false) }
-    var uiLightControlEnabled by remember { mutableStateOf(false) }
-    var uiLightControlMode by remember { mutableStateOf(LightMode.STEADY_HIGH) }
-    var uiLightAutoBySunEnabled by remember { mutableStateOf(false) }
-    var uiLightSunsetOffsetMinutes by remember { mutableStateOf(0) }
-    var uiLightSunriseOffsetMinutes by remember { mutableStateOf(0) }
-    var lightModeDropdownExpanded by remember { mutableStateOf(false) }
 
     fun saveUISettings() {
         scope.launch {
@@ -89,11 +73,6 @@ fun MainScreen() {
                 enabled = uiBeepEnabled,
                 wakeUpScreen = uiWakeUpScreen,
                 redThreadAlert = uiRedThreadAlert,
-                lightControlEnabled = uiLightControlEnabled,
-                lightControlMode = uiLightControlMode,
-                lightAutoBySunEnabled = uiLightAutoBySunEnabled,
-                lightSunsetOffsetMinutes = uiLightSunsetOffsetMinutes,
-                lightSunriseOffsetMinutes = uiLightSunriseOffsetMinutes,
             )
             Log.i(TAG, "" + radarSettings)
             saveSettings(ctx, radarSettings)
@@ -177,118 +156,6 @@ fun MainScreen() {
     }
 
     @Composable
-    fun drawLightScreen() {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-        ) {}
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(
-                modifier = Modifier
-                    .weight(0.5f)
-                    .padding(0.dp),
-                checked = uiLightControlEnabled,
-                onCheckedChange = {
-                    uiLightControlEnabled = it
-                    scope.launch {
-                        saveUISettings()
-                    }
-                }
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(modifier = Modifier.weight(1f), text = "Control light")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(
-                modifier = Modifier
-                    .weight(0.5f)
-                    .padding(0.dp),
-                checked = uiLightAutoBySunEnabled,
-                onCheckedChange = {
-                    uiLightAutoBySunEnabled = it
-                    scope.launch {
-                        saveUISettings()
-                    }
-                }
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(modifier = Modifier.weight(1f), text = "Auto by sun")
-        }
-        ExposedDropdownMenuBox(
-            expanded = lightModeDropdownExpanded,
-            onExpandedChange = { lightModeDropdownExpanded = !lightModeDropdownExpanded },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(2.dp),
-        ) {
-            OutlinedTextField(
-                value = uiLightControlMode.displayName,
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Alert Mode") },
-                trailingIcon = {
-                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = lightModeDropdownExpanded)
-                },
-                modifier = Modifier
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
-                    .fillMaxWidth(),
-            )
-            ExposedDropdownMenu(
-                expanded = lightModeDropdownExpanded,
-                onDismissRequest = { lightModeDropdownExpanded = false },
-            ) {
-                LightMode.entries.forEach { mode ->
-                    DropdownMenuItem(
-                        text = { Text(mode.displayName) },
-                        onClick = {
-                            uiLightControlMode = mode
-                            lightModeDropdownExpanded = false
-                            scope.launch {
-                                saveUISettings()
-                            }
-                        },
-                    )
-                }
-            }
-        }
-        Text(
-            modifier = Modifier.fillMaxWidth(),
-            text = "Sunset offset: ${formatOffsetMinutes(uiLightSunsetOffsetMinutes)}",
-            textAlign = TextAlign.Center,
-        )
-        Slider(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            value = uiLightSunsetOffsetMinutes.toFloat(),
-            onValueChange = { newValue ->
-                uiLightSunsetOffsetMinutes = roundOffsetMinutes(newValue)
-                scope.launch {
-                    saveUISettings()
-                }
-            },
-            valueRange = -30f..30f,
-            steps = 11,
-        )
-        Text(
-            modifier = Modifier.fillMaxWidth(),
-            text = "Sunrise offset: ${formatOffsetMinutes(uiLightSunriseOffsetMinutes)}",
-            textAlign = TextAlign.Center,
-        )
-        Slider(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            value = uiLightSunriseOffsetMinutes.toFloat(),
-            onValueChange = { newValue ->
-                uiLightSunriseOffsetMinutes = roundOffsetMinutes(newValue)
-                scope.launch {
-                    saveUISettings()
-                }
-            },
-            valueRange = -30f..30f,
-            steps = 11,
-        )
-    }
-
-    @Composable
     fun drawSoundScreen() {
         Row(
             Modifier
@@ -348,11 +215,6 @@ fun MainScreen() {
             uiBeepEnabled = settings.enabled
             uiWakeUpScreen = settings.wakeUpScreen
             uiRedThreadAlert = settings.redThreadAlert
-            uiLightControlEnabled = settings.lightControlEnabled
-            uiLightControlMode = settings.lightControlMode
-            uiLightAutoBySunEnabled = settings.lightAutoBySunEnabled
-            uiLightSunsetOffsetMinutes = settings.lightSunsetOffsetMinutes
-            uiLightSunriseOffsetMinutes = settings.lightSunriseOffsetMinutes
         }
     }
 
@@ -386,24 +248,8 @@ fun MainScreen() {
             }
 
             1 -> {
-                drawLightScreen()
-            }
-
-            2 -> {
                 drawSettingsScreen()
             }
         }
-    }
-}
-
-private fun roundOffsetMinutes(value: Float): Int {
-    return (value.toInt() / 5) * 5
-}
-
-private fun formatOffsetMinutes(value: Int): String {
-    return when {
-        value > 0 -> "+$value min"
-        value < 0 -> "$value min"
-        else -> "0 min"
     }
 }

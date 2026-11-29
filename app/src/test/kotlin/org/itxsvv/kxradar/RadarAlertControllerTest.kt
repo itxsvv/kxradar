@@ -1,162 +1,82 @@
 package org.itxsvv.kxradar
 
 import io.hammerhead.karooext.models.RideState
-import java.time.Instant
-import org.itxsvv.kxradar.lightcontrol.LightMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RadarAlertControllerTest {
-    private var now = time("2026-08-28T12:00:00Z")
+    private var now = 10_000L
     private val effects = FakeRadarAlertEffects()
     private val controller = RadarAlertController(effects, clock = { now })
-    private val sunSettings = RadarSettings(
-        lightControlEnabled = true,
-        lightAutoBySunEnabled = true,
-    )
 
     @Test
-    fun `daytime initialization sends off command`() {
-        updateSunTimes("2026-08-28T06:00:00Z", "2026-08-28T18:00:00Z")
-
-        assertEquals(listOf(LightMode.OFF), effects.lightModes)
-    }
-
-    @Test
-    fun `enabling sun control during daytime sends off command`() {
-        controller.onSunTimerTick(RadarSettings(lightControlEnabled = false))
-
-        updateSunTimes("2026-08-28T06:00:00Z", "2026-08-28T18:00:00Z")
-
-        assertEquals(listOf(LightMode.OFF), effects.lightModes)
-    }
-
-    @Test
-    fun `nighttime initialization turns light on`() {
-        now = time("2026-08-28T20:00:00Z")
-
-        updateSunTimes("2026-08-28T06:00:00Z", "2026-08-28T18:00:00Z")
-
-        assertEquals(listOf(LightMode.STEADY_HIGH), effects.lightModes)
-    }
-
-    @Test
-    fun `failed light command is retried on next timer tick`() {
-        now = time("2026-08-28T20:00:00Z")
-        effects.lightCommandSucceeds = false
-        updateSunTimes("2026-08-28T06:00:00Z", "2026-08-28T18:00:00Z")
-        effects.lightCommandSucceeds = true
-
-        controller.onSunTimerTick(sunSettings)
-
-        assertEquals(
-            listOf(LightMode.STEADY_HIGH, LightMode.STEADY_HIGH),
-            effects.lightModes,
-        )
-    }
-
-    @Test
-    fun `light mode is reapplied after reconnect`() {
-        now = time("2026-08-28T20:00:00Z")
-        updateSunTimes("2026-08-28T06:00:00Z", "2026-08-28T18:00:00Z")
-
-        controller.onLightUnavailable()
-        controller.onLightAvailable(sunSettings)
-
-        assertEquals(
-            listOf(LightMode.STEADY_HIGH, LightMode.STEADY_HIGH),
-            effects.lightModes,
-        )
-    }
-
-    @Test
-    fun `changed mode is applied while light remains on`() {
-        now = time("2026-08-28T20:00:00Z")
-        updateSunTimes("2026-08-28T06:00:00Z", "2026-08-28T18:00:00Z")
-
-        controller.onSunTimerTick(sunSettings.copy(lightControlMode = LightMode.SLOW_FLASH))
-
-        assertEquals(
-            listOf(LightMode.STEADY_HIGH, LightMode.SLOW_FLASH),
-            effects.lightModes,
-        )
-    }
-
-    @Test
-    fun `paused ride does not prevent radar light`() {
+    fun `new red threat wakes screen and plays two beeps when enabled`() {
         controller.onRadarUpdate(
-            threatLevel = 1.0,
-            rideState = RideState.Paused(auto = false),
-            settings = RadarSettings(lightControlEnabled = true),
+            threatLevel = 2.0,
+            rideState = RideState.Idle,
+            settings = RadarSettings(redThreadAlert = true),
         )
-
-        assertEquals(listOf(LightMode.STEADY_HIGH), effects.lightModes)
+        assertEquals(1, effects.wakeCount)
+        assertEquals(1, effects.threatLogCount)
+        assertEquals(listOf(Triple(200, 100, 2)), effects.threatBeeps)
     }
 
     @Test
-    fun `global disabled setting does not send light command`() {
-        controller.onSunTimerTick(
-            sunSettings.copy(enabled = false),
-        )
-
-        assertEquals(emptyList<LightMode>(), effects.lightModes)
+    fun `all clear sound waits longer than configured delay and plays once`() {
+        controller.onRadarUpdate(1.0, RideState.Idle, RadarSettings())
+        now += 1_000L
+        controller.onRadarUpdate(0.0, RideState.Idle, RadarSettings())
+        now += KarooRadarExtension.ALL_CLEAR_DELAY_MS
+        controller.onRadarUpdate(0.0, RideState.Idle, RadarSettings())
+        assertEquals(emptyList<Pair<Int, Int>>(), effects.allClearBeeps)
+        now += 1L
+        controller.onRadarUpdate(0.0, RideState.Idle, RadarSettings())
+        controller.onRadarUpdate(0.0, RideState.Idle, RadarSettings())
+        assertEquals(listOf(0 to 100), effects.allClearBeeps)
     }
 
     @Test
-    fun `all clear recalculates sun state and keeps light on after sunset`() {
-        updateSunTimes("2026-08-28T06:00:00Z", "2026-08-28T18:00:00Z")
-        effects.lightModes.clear()
-        now = time("2026-08-28T20:00:00Z")
-        controller.onRadarUpdate(1.0, RideState.Idle, sunSettings)
-        controller.onRadarUpdate(0.0, RideState.Idle, sunSettings)
-        now += KarooRadarExtension.ALL_CLEAR_DELAY_MS + 1
-
-        controller.onRadarUpdate(0.0, RideState.Idle, sunSettings)
-
-        assertEquals(listOf(LightMode.STEADY_HIGH), effects.lightModes)
+    fun `ride only suppresses sounds while paused but still wakes screen`() {
+        val settings = RadarSettings(inRideOnly = true)
+        controller.onRadarUpdate(1.0, RideState.Paused(auto = false), settings)
+        now += 1_000L
+        controller.onRadarUpdate(0.0, RideState.Paused(auto = false), settings)
+        now += KarooRadarExtension.ALL_CLEAR_DELAY_MS + 1L
+        controller.onRadarUpdate(0.0, RideState.Paused(auto = false), settings)
+        assertEquals(1, effects.wakeCount)
+        assertEquals(1, effects.threatLogCount)
+        assertEquals(emptyList<Triple<Int, Int, Int>>(), effects.threatBeeps)
+        assertEquals(emptyList<Pair<Int, Int>>(), effects.allClearBeeps)
     }
 
     @Test
-    fun `all clear does not turn light off when sun state is unknown`() {
-        controller.onRadarUpdate(1.0, RideState.Idle, sunSettings)
-        controller.onRadarUpdate(0.0, RideState.Idle, sunSettings)
-        now += KarooRadarExtension.ALL_CLEAR_DELAY_MS + 1
-
-        controller.onRadarUpdate(0.0, RideState.Idle, sunSettings)
-
-        assertEquals(listOf(LightMode.STEADY_HIGH), effects.lightModes)
-        assertEquals(true, effects.lightLogs.any { it.contains("sunState=UNKNOWN") })
+    fun `disabled alerts do not produce effects`() {
+        controller.onRadarUpdate(1.0, RideState.Idle, RadarSettings(enabled = false))
+        assertEquals(0, effects.wakeCount)
+        assertEquals(0, effects.threatLogCount)
+        assertEquals(emptyList<Triple<Int, Int, Int>>(), effects.threatBeeps)
     }
-
-    private fun updateSunTimes(sunrise: String, sunset: String) {
-        controller.onSunTimesUpdated(
-            SunTimes(
-                sunriseTime = time(sunrise),
-                sunsetTime = time(sunset),
-            ),
-            sunSettings,
-        )
-    }
-
-    private fun time(value: String): Long = Instant.parse(value).toEpochMilli()
 
     private class FakeRadarAlertEffects : RadarAlertEffects {
-        val lightModes = mutableListOf<LightMode>()
-        val lightLogs = mutableListOf<String>()
-        var lightCommandSucceeds = true
+        var wakeCount = 0
+        var threatLogCount = 0
+        val threatBeeps = mutableListOf<Triple<Int, Int, Int>>()
+        val allClearBeeps = mutableListOf<Pair<Int, Int>>()
 
-        override fun wakeScreen() = Unit
-        override fun playThreatBeep(frequency: Int, duration: Int, count: Int) = Unit
-        override fun playAllClearBeep(frequency: Int, duration: Int) = Unit
-        override fun logThreatDetected() = Unit
-        override fun logAllClear() = Unit
-        override fun logLightControl(message: String) {
-            lightLogs += message
+        override fun wakeScreen() {
+            wakeCount++
         }
 
-        override fun setLightMode(mode: LightMode): Boolean {
-            lightModes += mode
-            return lightCommandSucceeds
+        override fun playThreatBeep(frequency: Int, duration: Int, count: Int) {
+            threatBeeps += Triple(frequency, duration, count)
+        }
+
+        override fun playAllClearBeep(frequency: Int, duration: Int) {
+            allClearBeeps += frequency to duration
+        }
+
+        override fun logThreatDetected() {
+            threatLogCount++
         }
     }
 }

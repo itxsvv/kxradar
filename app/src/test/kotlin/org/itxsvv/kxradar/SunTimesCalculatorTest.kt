@@ -11,7 +11,7 @@ class SunTimesCalculatorTest {
     private val calculator = LibrarySunTimesCalculator(TimeZone.getTimeZone("Europe/Belgrade"))
 
     @Test
-    fun `Novi Sad is in night window at 1940 on August 28`() {
+    fun `Novi Sad sunrise and sunset are calculated for August 28`() {
         val now = time("2026-08-28T17:40:00Z")
         val result = calculator.calculate(
             now,
@@ -22,15 +22,7 @@ class SunTimesCalculatorTest {
 
         assertTrue(sunTimes.sunriseTime < now)
         assertTrue(sunTimes.sunsetTime < now)
-        assertTrue(
-            SunLightPolicy().isSunWindowActive(
-                now = now,
-                sunriseTime = sunTimes.sunriseTime,
-                sunsetTime = sunTimes.sunsetTime,
-                sunriseOffsetMinutes = 0,
-                sunsetOffsetMinutes = 0,
-            ),
-        )
+        assertTrue(sunTimes.sunriseTime < sunTimes.sunsetTime)
     }
 
     @Test
